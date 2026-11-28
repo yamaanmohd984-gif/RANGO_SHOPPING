@@ -274,8 +274,9 @@ def sitemap():
         "kids-shoes", "kids-watches", "kids-backpacks", "kids-toys", "kids-accessories", "kids-sunglasses"
     ]
     
-    xml_content = '<?xml version="1.0" encoding="UTF-8"?>\n'
+       xml_content = '<?xml version="1.0" encoding="UTF-8"?>\n'
     xml_content += '<urlset xmlns="http://sitemaps.org">\n'
+
     
     for url in static_urls:
         xml_content += f"  <url>\n    <loc>{host}{url}</loc>\n    <changefreq>daily</changefreq>\n    <priority>0.7</priority>\n  </url>\n"
