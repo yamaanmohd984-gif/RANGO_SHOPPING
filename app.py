@@ -1,51 +1,63 @@
-from flask import Flask, render_template, request, make_response
+from flask import Flask, render_template, redirect, Response, abort
 import sqlite3
 import os
 
 app = Flask(__name__)
 
-# --- आपके फ़ोल्डर स्ट्रक्चर के हिसाब से सही डेटाबेस पाथ --
+# ---------------- Settings ----------------
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-DATABASE = os.path.join(BASE_DIR, "static", "database", "rango.db") 
-# ----------------------------------------------------
-# --- यदि सर्वर पर फ़ोल्डर या फ़ाइल नहीं है, तो यह उसे खुद बना देगा ---
-os.makedirs(os.path.dirname(DATABASE), exist_ok=True)
+BASE_URL = os.environ.get("SITE_URL", "https://my-shop-61q8.onrender.com").rstrip("/")
 
-# यदि rango.db फ़ाइल नहीं है, तो उसे क्रिएट करके टेबल बना देगा
+# Database: pehle root wali rango.db, phir static/database wali. Kuch na mile to root mein banegi.
+_DB_CANDIDATES = [
+    os.path.join(BASE_DIR, "rango.db"),
+    os.path.join(BASE_DIR, "static", "database", "rango.db"),
+]
+DATABASE = next((p for p in _DB_CANDIDATES if os.path.exists(p)), _DB_CANDIDATES[0])
+
+
+def template_exists(name):
+    return os.path.exists(os.path.join(BASE_DIR, "templates", name))
+
+
 def auto_init_db():
-    if not os.path.exists(DATABASE):
-        conn = sqlite3.connect(DATABASE)
-        cursor = conn.cursor()
-        cursor.execute("""
+    """Database file na ho to table aur sample products bana deta hai."""
+    if os.path.exists(DATABASE):
+        return
+    conn = sqlite3.connect(DATABASE)
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS products(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        category TEXT NOT NULL,
-        price TEXT,
-        image TEXT,
-        description TEXT,
-        affiliate_link TEXT
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL,
+            price TEXT,
+            image TEXT,
+            description TEXT,
+            affiliate_link TEXT
         )""")
-        
-        # सैंपल प्रोडक्ट्स जो आपने create_database में डाले थे
-        products = [
-            ("Luxury Sneakers", "Men", "₹3999", "men_shoes.jpg", "Premium luxury footwear", "#"),
-            ("Designer Dress", "Women", "₹4999", "women_dress.jpg", "Elegant fashion collection", "#"),
-            ("Kids Premium Wear", "Kids", "₹1999", "kids_clothes.jpg", "Comfortable kids fashion", "#")
-        ]
-        cursor.executemany("INSERT INTO products (name,category,price,image,description,affiliate_link) VALUES (?,?,?,?,?,?)", products)
-        conn.commit()
-        conn.close()
+    samples = [
+        ("Luxury Sneakers", "Men", "₹3999", "men_shoes.jpg", "Premium luxury footwear", "#"),
+        ("Designer Dress", "Women", "₹4999", "women_dress.jpg", "Elegant fashion collection", "#"),
+        ("Kids Premium Wear", "Kids", "₹1999", "kids_clothes.jpg", "Comfortable kids fashion", "#"),
+    ]
+    conn.executemany(
+        "INSERT INTO products (name,category,price,image,description,affiliate_link) VALUES (?,?,?,?,?,?)",
+        samples,
+    )
+    conn.commit()
+    conn.close()
+
 
 auto_init_db()
-# -----------------------------------------------------------------
-# Database connection
+
+
 def get_db_connection():
     conn = sqlite3.connect(DATABASE)
     conn.row_factory = sqlite3.Row
     return conn
 
-# Home Page
+
+# ---------------- Database wale pages ----------------
 @app.route("/")
 def home():
     conn = get_db_connection()
@@ -53,247 +65,160 @@ def home():
     conn.close()
     return render_template("index.html", products=products)
 
-# Men Category
+
+def category_page(category, template):
+    conn = get_db_connection()
+    products = conn.execute("SELECT * FROM products WHERE category=?", (category,)).fetchall()
+    conn.close()
+    return render_template(template, products=products)
+
+
 @app.route("/men")
 def men():
-    conn = get_db_connection()
-    products = conn.execute("SELECT * FROM products WHERE category='Men'").fetchall()
-    conn.close()
-    return render_template("men.html", products=products)
+    return category_page("Men", "men.html")
 
-# Women Category
+
 @app.route("/women")
 def women():
-    conn = get_db_connection()
-    products = conn.execute("SELECT * FROM products WHERE category='Women'").fetchall()
-    conn.close()
-    return render_template("women.html", products=products)
+    return category_page("Women", "women.html")
 
-# Kids Category
+
 @app.route("/kids")
 def kids():
-    conn = get_db_connection()
-    products = conn.execute("SELECT * FROM products WHERE category='Kids'").fetchall()
-    conn.close()
-    return render_template("kids.html", products=products)
+    return category_page("Kids", "kids.html")
 
-# Product Detail Page
+
 @app.route("/product/<int:id>")
 def product(id):
     conn = get_db_connection()
-    product = conn.execute("SELECT * FROM products WHERE id=?", (id,)).fetchone()
+    item = conn.execute("SELECT * FROM products WHERE id=?", (id,)).fetchone()
     conn.close()
-    return render_template("product.html", product=product)
+    if item is None:
+        abort(404)
+    return render_template("product.html", product=item)
 
-# Wishlist
-@app.route("/wishlist")
-def wishlist():
-    return render_template("wishlist.html")
 
-# Offers
-@app.route("/offers")
-def offers():
-    return render_template("offers.html")
+# ---------------- Simple template pages ----------------
+# URL -> template file. Naya page jodna ho to bas yahan ek line add karein.
+PAGES = {
+    "/wishlist": "wishlist.html",
+    "/offers": "offers.html",
+    "/about": "about.html",
+    "/contact": "contact.html",
+    "/privacy": "privacy.html",
+    "/terms": "terms.html",
+    "/about-fabric": "about_fabric.html",
+    # Men
+    "/men-fashion": "Men's-fashion.html",
+    "/lower-fashion": "lower-fashion.html",
+    "/tshirts": "tshirts.html",
+    "/shirts": "shirts.html",
+    "/jackets": "jackets.html",
+    "/shoes": "shoes.html",
+    "/watches": "watches.html",
+    "/wallet-belts": "wallet-belts.html",
+    "/perfumes": "perfumes.html",
+    "/sunglasses": "sunglasses.html",
+    "/jewellery": "jewellery.html",
+    # Women
+    "/w-dresses": "w-dresses.html",
+    "/w-tops": "w-tops.html",
+    "/w-tshirts": "w-tshirts.html",
+    "/w-shirts": "w-shirts.html",
+    "/w-jeans": "w-jeans.html",
+    "/w-jackets": "w-jackets.html",
+    "/w-heels": "w-heels.html",
+    "/w-handbags": "w-handbags.html",
+    "/w-watches": "w-watches.html",
+    "/w-jewellery": "w-jewellery.html",
+    "/w-perfumes": "w-perfumes.html",
+    "/w-sunglasses": "w-sunglasses.html",
+    # Kids
+    "/kids-tshirts": "kids-tshirts.html",
+    "/kids-shirts": "kids-shirts.html",
+    "/kids-jeans": "kids-jeans.html",
+    "/kids-jackets": "kids-jackets.html",
+    "/kids-shoes": "kids-shoes.html",
+    "/kids-watches": "kids-watches.html",
+    "/kids-backpacks": "kids-backpacks.html",
+    "/kids-toys": "kids-toys.html",
+    "/kids-accessories": "kids-accessories.html",
+    "/kids-sunglasses": "kids-sunglasses.html",
+}
 
-# About
-@app.route("/about")
-def about():
-    return render_template("about.html")
 
-# Contact
-@app.route("/contact")
-def contact():
-    return render_template("contact.html")
+def make_view(template):
+    def view():
+        return render_template(template)
+    return view
 
-# Privacy
-@app.route("/privacy")
-def privacy():
-    return render_template("privacy.html")
 
-# Terms
-@app.route("/terms")
-def terms():
-    return render_template("terms.html")
+for path, template in PAGES.items():
+    if template_exists(template):
+        endpoint = "page_" + path.strip("/").replace("-", "_")
+        app.add_url_rule(path, endpoint=endpoint, view_func=make_view(template))
+    else:
+        print(f"WARNING: templates/{template} nahi mili, {path} route nahi bana")
 
-@app.route("/about-fabric")
-def about_fabric_page():
-   return render_template("about_fabric.html")
 
-# =========================
-# MEN CATEGORY PAGES
-# =========================
+# ---------------- Purane / galat URL ko sahi URL par bhejna (301) ----------------
+@app.route("/privacy-policy")
+def privacy_policy_redirect():
+    return redirect("/privacy", code=301)
+
+
 @app.route("/Men-fashion")
-def Men_fashion():
-    return render_template("Men's-fashion.html")
-
-@app.route("/lower-fashion")
-def lower_fashion():
-    return render_template("lower-fashion.html")
-
-@app.route("/tshirts")
-def tshirts():
-    return render_template("tshirts.html")
-
-@app.route("/shirts")
-def shirts():
-    return render_template("shirts.html")
+def men_fashion_redirect():
+    return redirect("/men-fashion", code=301)
 
 
-@app.route("/jackets")
-def jackets():
-    return render_template("jackets.html")
+# ---------------- SEO: sitemap.xml aur robots.txt ----------------
+SITEMAP_SKIP = {"/wishlist"}  # is page par index karne layak content nahi hai
 
-@app.route("/shoes")
-def shoes():
-    return render_template("shoes.html")
 
-@app.route("/watches")
-def watches():
-    return render_template("watches.html")
-
-@app.route("/wallet-belts")
-def wallet_belts():
-    return render_template("wallet-belts.html")
-
-@app.route("/perfumes")
-def perfumes():
-    return render_template("perfumes.html")
-
-@app.route("/sunglasses")
-def sunglasses():
-    return render_template("sunglasses.html")
-
-@app.route("/jewellery")
-def jewellery():
-    return render_template("jewellery.html")
-
-# =========================
-# WOMEN CATEGORY ROUTES
-# =========================
-@app.route("/w-dresses")
-def w_dresses():
-    return render_template("w-dresses.html")
-
-@app.route("/w-tops")
-def w_tops():
-    return render_template("w-tops.html")
-
-@app.route("/w-tshirts")
-def w_tshirts():
-    return render_template("w-tshirts.html")
-
-@app.route("/w-shirts")
-def w_shirts():
-    return render_template("w-shirts.html")
-
-@app.route("/w-jeans")
-def w_jeans():
-    return render_template("w-jeans.html")
-
-@app.route("/w-jackets")
-def w_jackets():
-    return render_template("w-jackets.html")
-
-@app.route("/w-heels")
-def w_heels():
-    return render_template("w-heels.html")
-
-@app.route("/w-handbags")
-def w_handbags():
-    return render_template("w-handbags.html")
-
-@app.route("/w-watches")
-def w_watches():
-    return render_template("w-watches.html")
-
-@app.route("/w-jewellery")
-def w_jewellery():
-    return render_template("w-jewellery.html")
-
-@app.route("/w-perfumes")
-def w_perfumes():
-    return render_template("w-perfumes.html")
-
-@app.route("/w-sunglasses")
-def w_sunglasses():
-    return render_template("w-sunglasses.html")
-
-# =========================
-# KIDS CATEGORY ROUTES
-# =========================
-@app.route("/kids-tshirts")
-def kids_tshirts():
-    return render_template("kids-tshirts.html")
-
-@app.route("/kids-shirts")
-def kids_shirts():
-    return render_template("kids-shirts.html")
-
-@app.route("/kids-jeans")
-def kids_jeans():
-    return render_template("kids-jeans.html")
-
-@app.route("/kids-jackets")
-def kids_jackets():
-    return render_template("kids-jackets.html")
-
-@app.route("/kids-shoes")
-def kids_shoes():
-    return render_template("kids-shoes.html")
-
-@app.route("/kids-watches")
-def kids_watches():
-    return render_template("kids-watches.html")
-
-@app.route("/kids-backpacks")
-def kids_backpacks():
-    return render_template("kids-backpacks.html")
-
-@app.route("/kids-toys")
-def kids_toys():
-    return render_template("kids-toys.html")
-
-@app.route("/kids-accessories")
-def kids_accessories():
-    return render_template("kids-accessories.html")
-
-@app.route("/kids-sunglasses")
-def kids_sunglasses():
-    return render_template("kids-sunglasses.html")
-
-# Dynamic XML Sitemap for Google Search Console
 @app.route("/sitemap.xml")
 def sitemap():
-    host = request.host_url
-    static_urls = [
-        "", "about-fabric", "men", "women", "kids", "offers", "wishlist", "about", "contact", "privacy", "terms",
-        "Men-fashion", "lower-fashion", "tshirts", "shirts", "jackets", "shoes", "watches", 
-        "wallet-belts", "perfumes", "sunglasses", "jewellery", "w-dresses", "w-tops", "w-tshirts", 
-        "w-shirts", "w-jeans", "w-jackets", "w-heels", "w-handbags", "w-watches", "w-jewellery", 
-        "w-perfumes", "w-sunglasses", "kids-tshirts", "kids-shirts", "kids-jeans", "kids-jackets", 
-        "kids-shoes", "kids-watches", "kids-backpacks", "kids-toys", "kids-accessories", "kids-sunglasses"
+    paths = ["/", "/about-fabric", "/men", "/women", "/kids"]
+    paths += [p for p, t in PAGES.items() if p not in SITEMAP_SKIP and template_exists(t)]
+
+    try:
+        conn = get_db_connection()
+        ids = [r["id"] for r in conn.execute("SELECT id FROM products").fetchall()]
+        conn.close()
+        paths += [f"/product/{i}" for i in ids]
+    except sqlite3.Error:
+        pass
+
+    paths = list(dict.fromkeys(paths))  # duplicate hatao, order same rahe
+
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     ]
-    
-       xml_content = '<?xml version="1.0" encoding="UTF-8"?>\n'
-    xml_content += '<urlset xmlns="http://sitemaps.org">\n'
+    for p in paths:
+        lines.append(f"  <url><loc>{BASE_URL}{p}</loc></url>")
+    lines.append("</urlset>")
+    return Response("\n".join(lines), mimetype="application/xml")
 
-    
-    for url in static_urls:
-        xml_content += f"  <url>\n    <loc>{host}{url}</loc>\n    <changefreq>daily</changefreq>\n    <priority>0.7</priority>\n  </url>\n"
-        
-    xml_content += "</urlset>"
-    response = make_response(xml_content)
-    response.headers["Content-Type"] = "application/xml"
-    return response
 
-@app.route('/robots.txt')
+@app.route("/robots.txt")
 def robots_txt():
-    host = request.host_url
-    return f"User-agent: *\nAllow: /\nSitemap: {host}sitemap.xml"
+    body = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /wishlist\n\n"
+        f"Sitemap: {BASE_URL}/sitemap.xml\n"
+    )
+    return Response(body, mimetype="text/plain")
 
+
+# ---------------- Errors ----------------
 @app.errorhandler(404)
 def page_not_found(error):
-    return render_template("404.html"), 404
+    if template_exists("404.html"):
+        return render_template("404.html"), 404
+    return "Page not found", 404
+
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")
